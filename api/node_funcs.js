@@ -281,6 +281,56 @@ var init_file_server = function() {
   })
 }
 
+var _checkPaletteAllowed = async function(elem_type, step_type, data, key) {
+  const type = elem_type === 'STEP' ? (step_type || (data && data.step_type)) : elem_type;
+  const scriptIdOf = (input) => (input && input.script_id) ? input.script_id : '';
+  const script_id = data ? (scriptIdOf(data.execution_user_input) || scriptIdOf(data.authoring_user_input)) : '';
+  const authHeaders = {headers: {'Authorization': key}};
+  let response = null;
+  try {
+    if (type === 'CUSTOM_SCRIPT' && script_id) {
+      response = await axios.post(`${dictionaryLocation}/step_palette/custom/bulk_query`, [script_id], authHeaders);
+      if (!Array.isArray(response.data) || !response.data.some(step => step.step_id === script_id)) {
+        return Promise.reject({message: `Custom script ${script_id} is not in the step palette.`, http_code_at_source: 400});
+      }
+      return;
+    }
+    response = await axios.get(`${dictionaryLocation}/step_palette/built_in`, {params: {step_type: type}, headers: authHeaders.headers});
+  } catch (err) {
+    const err_new = transform_axios_error(err);
+    return Promise.reject({message: `Could not check the step palette: ${err_new.message}`, http_code_at_source: err_new.http_code_at_source || 503});
+  }
+  const entry = Array.isArray(response.data) ? response.data.find(step => step.step_type === type) : null;
+  if (entry && entry.enable_disable !== 'ENABLE') {
+    return Promise.reject({message: `Step type ${type} is disabled in the step palette.`, http_code_at_source: 400});
+  }
+}
+
+const DICTIONARY_FIELDS = {flight_dictionary_version: 'flight', sse_dictionary_version: 'sse'};
+var _checkDictionaryVersions = async function(input, key) {
+  for (const [field, dictionary_type] of Object.entries(DICTIONARY_FIELDS)) {
+    const version = input ? input[field] : undefined;
+    if (version === undefined || version === '') {
+      continue;
+    }
+    let dictionary = null;
+    try {
+      const url = `${dictionaryLocation}/dictionaries/${dictionary_type}/versions/${encodeURIComponent(version)}`;
+      dictionary = (await axios.get(url, {headers: {'Authorization': key}})).data;
+    } catch (err) {
+      const err_new = transform_axios_error(err);
+      if (err_new.http_code_at_source === 404) {
+        return Promise.reject({message: `The ${dictionary_type} dictionary version ${version} does not exist.`, http_code_at_source: 400});
+      }
+      return Promise.reject({message: `Could not check the ${dictionary_type} dictionary version: ${err_new.message}`, http_code_at_source: err_new.http_code_at_source || 503});
+    }
+    const state = dictionary ? dictionary.state : undefined;
+    if (!['PUBLISHED', 'RELEASED'].includes(state)) {
+      return Promise.reject({message: `The ${dictionary_type} dictionary version ${version} is ${state || 'in an unknown state'}; only PUBLISHED or RELEASED versions can be selected.`, http_code_at_source: 400});
+    }
+  }
+}
+
 var createArchiveElement = async function(execution_id, procedure_id, elem_type, step_type, data, insert_after_id, level, key) {
   let url = '';
   if (execution_id) {
@@ -290,6 +340,7 @@ var createArchiveElement = async function(execution_id, procedure_id, elem_type,
   } else {
     return Promise.reject('execution_id or procedure_id was not specified');
   }
+  await _checkPaletteAllowed(elem_type, step_type, data, key);
 
   const params = {};
   if (insert_after_id) {
@@ -763,7 +814,11 @@ var runExecution = async function(execution_id, current_step_id, run_mode, key) 
     log.warning(`runExecution_ failed. err: ${err}`);
 
     // TODO: is this the best way to handle error?
-    await update_execution_rest(execution_id, {'status': 'IDLE'}, key);
+    try {
+      await update_execution_rest(execution_id, {'status': 'IDLE'}, key);
+    } catch (reset_err) {
+      log.warning(`runExecution_ failed and the status was not reset to IDLE. execution_id: ${execution_id} err: ${util.inspect(reset_err)}`);
+    }
     return Promise.reject(err);
   }  
 }
@@ -1703,6 +1758,7 @@ var getExecution = async function(execution_id, key) {
 }
 
 var createProcedureVersion = async function(procedure_id, version_meta_data, key) {
+  version_meta_data = Object.assign({}, version_meta_data || {}, {version_author: parse_username(key)});
   try {
     const url = `${archiveLocation}/procedures/${procedure_id}/versions`;
     let response = await axios.post(url, version_meta_data, {headers: {'Authorization': key}});
@@ -1999,7 +2055,25 @@ var call_procedure_section = async function(execution_id, elem_id, key) {
   }
 }
 
+var _checkProcedureLabels = async function(procedure_id, labels, key) {
+  const procedure = await getProcedure(procedure_id, key);
+  const current = new Set((procedure && Array.isArray(procedure.labels) ? procedure.labels : []).map(label => label.label_id));
+  const added = labels.filter(label => !current.has(label.label_id));
+  if (added.length === 0) {
+    return;
+  }
+  const {procedure_labels} = await getProcedureLabels(0, 10000, null, null, null, key);
+  const known = new Set((procedure_labels || []).map(label => label.label_id));
+  const unknown = added.filter(label => !known.has(label.label_id)).map(label => label.label_id);
+  if (unknown.length > 0) {
+    return Promise.reject({message: `Unknown procedure label(s): ${unknown.join(', ')}`, http_code_at_source: 400});
+  }
+}
+
 var updateProcedure = async function(procedure_id, procedure_meta_data, key) {
+  if (procedure_meta_data && Array.isArray(procedure_meta_data.labels)) {
+    await _checkProcedureLabels(procedure_id, procedure_meta_data.labels, key);
+  }
   try {
     const url = `${archiveLocation}/procedures/${procedure_id}`;
     let response = await axios.patch(url, procedure_meta_data, {headers: {'Authorization': key}});
@@ -2010,6 +2084,7 @@ var updateProcedure = async function(procedure_id, procedure_meta_data, key) {
 }
 
 var updateVersion = async function(procedure_id, version, version_meta_data, key) {
+  await _checkDictionaryVersions(version_meta_data, key);
   try {
     const url = `${archiveLocation}/procedures/${procedure_id}/versions/${version}`;
     let response = await axios.patch(url, version_meta_data, {headers: {'Authorization': key}});
@@ -3715,6 +3790,14 @@ var createExecution = async function(execution_input, key) {
   }
 
   let venue_info = response.data;
+
+  const venue_status = venue_info.venue_status ? venue_info.venue_status.status : undefined;
+  if (venue_status !== 'AVAILABLE') {
+    return Promise.reject({
+      message: `Cannot start an execution on a venue that is not available. venue: ${venue_info.name} status: ${venue_status}`,
+      http_code_at_source: 409
+    });
+  }
   
   try {
     const url = `${archiveLocation}/executions`;    
@@ -4057,7 +4140,7 @@ var getProcedureLabels = async function(offset, limit, sort, name, description, 
   if (sort)
     params['sort'] = sort;
   if (name)
-    params['name'] = name;
+    params['procedure_label_name'] = name;
   if (description)
     params['description'] = description;  
 
@@ -4106,6 +4189,36 @@ var _isCompleteStatus = function(status) {
   return (index > -1) && (index >= closed_index);
 }
 
+const COMPLETE_STATUS_TRANSITIONS = {
+  CLOSED: ['IN_REVIEW'],
+  IN_REVIEW: ['FINALIZED', 'CLOSED'],
+  FINALIZED: ['IN_REVIEW']
+};
+
+var _checkStatusTransition = function(current_status, new_status, key) {
+  if (current_status === new_status) {
+    return null;
+  }
+  if (_isOpenStatus(current_status)) {
+    return _isOpenStatus(new_status) || new_status === 'CLOSED'
+      ? null
+      : {message: `Cannot change the status of an open execution from ${current_status} to ${new_status}. Close it first.`, http_code_at_source: 409};
+  }
+  const allowed = COMPLETE_STATUS_TRANSITIONS[current_status] || [];
+  if (!allowed.includes(new_status)) {
+    return {message: `Cannot change the status of an execution from ${current_status} to ${new_status}.`, http_code_at_source: 409};
+  }
+  if (current_status === 'FINALIZED') {
+    const decoded = jwt.verify(parse_token(key), public_pem, { algorithms: ['RS256'] });
+    const scopes = Array.isArray(decoded.scopes) ? decoded.scopes : [];
+    const is_admin = scopes.some((scope) => (scope && typeof scope === 'object' ? scope.scope : scope) === 'admin');
+    if (!is_admin) {
+      return {message: 'Only an admin can unfinalize an execution.', http_code_at_source: 403};
+    }
+  }
+  return null;
+}
+
 var updateExecutionStatus = async function(execution_id, execution_status, key) {
   const execution = await getExecution(execution_id, key);
   const venue_id = execution['venue_id'];
@@ -4114,6 +4227,11 @@ var updateExecutionStatus = async function(execution_id, execution_status, key) 
 
   if (_isCompleteStatus(current_status) && _isOpenStatus(new_status)) {
     return Promise.reject(`Execution has been closed (${execution_id}, ${current_status}). Cannot transition back to ${new_status}`);
+  }
+
+  const transition_error = _checkStatusTransition(current_status, new_status, key);
+  if (transition_error) {
+    return Promise.reject(transition_error);
   }
 
   if (_isOpenStatus(current_status) && new_status == 'CLOSED') {
@@ -4211,6 +4329,7 @@ var _releaseVenueToSuspend = async function(execution_id, force, key) {
 
 var updateExecution = async function(execution_id, execution_meta_data, key) {
   log.debug(`updateExecution execution_id: ${execution_id}`, execution_meta_data);
+  await _checkDictionaryVersions(execution_meta_data, key);
   try {
     const url = `${archiveLocation}/executions/${execution_id}`;
     const response = await axios.patch(url, execution_meta_data, {headers: {'Authorization': key}});
@@ -4489,7 +4608,21 @@ var create_new_run = async function(execution_id, elem_id, key) {
   return response.data;
 }
 
+var _checkOverrideAllowed = async function(execution_id, override_input, needs_justification, key) {
+  if (needs_justification) {
+    const justification = override_input && typeof override_input.override_justification === 'string' ? override_input.override_justification : '';
+    if (justification.trim() === '') {
+      return Promise.reject({message: 'An override needs a justification.', http_code_at_source: 400});
+    }
+  }
+  const execution = await getExecution(execution_id, key);
+  if (execution && execution.status === 'FINALIZED') {
+    return Promise.reject({message: `Cannot change the override of a step in a FINALIZED execution (${execution_id}).`, http_code_at_source: 409});
+  }
+}
+
 var override_step = async function(execution_id, elem_id, override_input, key) {
+  await _checkOverrideAllowed(execution_id, override_input, true, key);
   const step = await getStep(execution_id, null, elem_id, key);
   const step_status = get_step_status(step);
 
@@ -4514,6 +4647,7 @@ var override_step = async function(execution_id, elem_id, override_input, key) {
 }
 
 var update_override_step = async function(execution_id, elem_id, override_input, key) {
+  await _checkOverrideAllowed(execution_id, override_input, true, key);
   const step = await getStep(execution_id, null, elem_id, key);
   const step_status = get_step_status(step);
 
@@ -4526,6 +4660,7 @@ var update_override_step = async function(execution_id, elem_id, override_input,
 }
 
 var discard_override_step = async function(execution_id, elem_id, key) {
+  await _checkOverrideAllowed(execution_id, null, false, key);
   const step = await getStep(execution_id, null, elem_id, key);
   const step_status = get_step_status(step);
 
