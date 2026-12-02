@@ -13,11 +13,11 @@ Client request (Bearer JWT)
 → request-logging middleware ([REQUEST] method url)
 → express-interceptor (registers itself; runs after the response is sent)
 → swaggerMetadata (attaches req.swagger: apiPath, operation, params)
-→ swaggerSecurity → UserSecurity handler:
+→ swaggerSecurity → UserSecurity handler (api/helpers/user_security.js):
     - required_scopes == [] → skip check (e.g. /health)
     - no/invalid Authorization header → 401
     - jwt.verify fails → 403 "access denied: <error>"
-    - jwt.verify succeeds but no scope intersection → 403 "user does not have the permission"
+    - jwt.verify succeeds but no scope intersection (or no scopes claim) → 403 "user does not have the permission"
     - else → proceed, req.jwt = decoded token
 → swaggerValidator (schema check against swagger.yaml) → 400 on failure
 → swaggerRouter → api/controllers/<Name>.js → <Name>Service.js
