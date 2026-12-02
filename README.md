@@ -146,8 +146,8 @@ the scopes required by each operation (defined in
 `api/swagger/swagger.yaml`). Requests without a recognized bearer token
 receive `401`; requests with a token lacking the required scope receive
 `403`. Operations without their own `security` block (all GETs) require the
-`basic` scope; `GET`/`POST /logging` and `DELETE /executions/{execution_id}`
-require `admin`. Starting, resuming, continuing and running an execution also require the
+`basic` scope; `GET`/`POST /logging` require `admin` and
+`DELETE /executions/{execution_id}` requires an `execute:*` scope. Starting, resuming, continuing and running an execution also require the
 execute scope for the venue's type on the venue's group, as in the UI. Create and update accept only the fields the
 UI sends, and status changes follow the transitions the UI offers. Every
 other execution operation also checks the caller's role in that execution,
