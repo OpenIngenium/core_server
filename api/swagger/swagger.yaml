@@ -268,7 +268,7 @@ paths:
       description: "Delete an execution"
       operationId: "delete_execution"
       security:
-        - UserSecurity: ["admin"]
+        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]
       parameters:
         - $ref: "#/parameters/execution_id"
       responses:
