@@ -33,9 +33,10 @@ securityDefinitions:
       author: authoring procedure
       basic: basic level permission that includes adding comments
 
-# Any scope can be used by default
+# Reads require the basic scope by default (decision D1). Operations that need
+# another scope declare their own `security`.
 security:
-  - UserSecurity: ["admin", "execute:wsts", "execute:testbed", "execute:sit", "execute:other", "config_mgmt", "imcm", "test_lead", "author", "basic"]   
+  - UserSecurity: ["basic"]
 
 paths:
 
@@ -250,7 +251,7 @@ paths:
           description: meta data of execution
           required: true
           schema:
-            $ref: "#/definitions/ExecutionInfo"
+            $ref: "#/definitions/ExecutionUpdateInput"
       responses:
         200:
           description: "Success"
@@ -267,7 +268,7 @@ paths:
       description: "Delete an execution"
       operationId: "delete_execution"
       security:
-        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]      
+        - UserSecurity: ["admin"]
       parameters:
         - $ref: "#/parameters/execution_id"
       responses:
@@ -323,7 +324,7 @@ paths:
       description: "Update the current status of the execution"
       operationId: "update_execution_status"
       security:
-        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]      
+        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]
       parameters:
         - $ref: "#/parameters/execution_id"
         - name: execution_status
@@ -350,6 +351,8 @@ paths:
         - Execution
       description: Set boundary_elem_id to determine the scope of AUTO execution
       operationId: set_boundary_element
+      security:
+        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]
       parameters:
         - $ref: "#/parameters/execution_id"  
         - name: elem_id
@@ -477,6 +480,8 @@ paths:
         - Search
       description: Search text in execution. POST is used instead of GET since web browser does not support passing body in GET.
       operationId: search_execution
+      security:
+        - UserSecurity: ["basic"]
       parameters:
         - $ref: "#/parameters/execution_id"
         - name: search_input
@@ -503,6 +508,8 @@ paths:
         - Search
       description: Post message to an execution. Use to generate info/warning/error message via Web Socket
       operationId: post_execution_message
+      security:
+        - UserSecurity: ["execute:wsts", "execute:testbed", "execute:sit", "execute:other"]
       parameters:
         - $ref: "#/parameters/execution_id"
         - name: execution_message
@@ -2627,7 +2634,7 @@ paths:
           description: Status of venue
           required: true
           schema:
-            $ref: "#/definitions/VenueStatus"
+            $ref: "#/definitions/VenueStatusInput"
       responses:
         204:
           description: "Updated"
@@ -2643,6 +2650,8 @@ paths:
       tags:
         - Logging
       operationId: "get_logging"
+      security:
+        - UserSecurity: ["admin"]
       responses:
         200:
           description: "Logging status info"
@@ -7532,7 +7541,7 @@ paths:
           description: meta data of procedure
           required: true
           schema:
-            $ref: "#/definitions/ProcedureUpdateInput"         
+            $ref: "#/definitions/ProcedurePatchInput"         
       responses:
         204:
           description: Updated
@@ -7735,7 +7744,7 @@ paths:
           description: meta data of version
           required: true
           schema:
-            $ref: "#/definitions/ProcedureVersionUpdateInput"         
+            $ref: "#/definitions/ProcedureVersionPatchInput"         
       responses:
         200:
           description: Updated version info
@@ -7994,6 +8003,8 @@ paths:
         - Search
       description: Search text in procedure version. POST is used instead of GET since web browser does not support passing body in GET.
       operationId: search_procedure_version
+      security:
+        - UserSecurity: ["basic"]
       parameters:
         - $ref: "#/parameters/procedure_id"
         - $ref: "#/parameters/version"           
@@ -13590,97 +13601,127 @@ definitions:
         description: download url of the file
 
   ProcedureConversationInput:
+    description: conversation fields the UI sends (round 7e; anything else is refused)
+    type: object
     properties:
       type:
         type: string
         description: type of comment
-        enum:   
+        enum:
         - COMMENT
       status:
         description: status of this conversation
         type: string
-        enum:   
+        enum:
         - UNRESOLVED
-        - RESOLVED        
+        - RESOLVED
+    additionalProperties: false
 
   ProcedureConversation:
-    allOf:
-    - $ref: '#/definitions/ConversationInput'
-    - type: object    
-      properties:
-        conversation_id:  
-          type: string
-          description: id of the conversation
-        time_resolved:
-          description: Time the conversation was resolved
-          type: string
-        resolved_by:
-          description: name of the user who resolved the conversation
-          type: string
-        comments:
-          type: array
-          items:
-            $ref: '#/definitions/Comment'    
-            
-  ConversationInput:
+    type: object
     properties:
       type:
         type: string
         description: type of comment
-        enum:   
+        enum:
+        - COMMENT
+      status:
+        description: status of this conversation
+        type: string
+        enum:
+        - UNRESOLVED
+        - RESOLVED
+      conversation_id:
+        type: string
+        description: id of the conversation
+      time_resolved:
+        description: Time the conversation was resolved
+        type: string
+      resolved_by:
+        description: name of the user who resolved the conversation
+        type: string
+      comments:
+        type: array
+        items:
+          $ref: '#/definitions/Comment'
+
+  ConversationInput:
+    description: conversation fields the UI sends (round 7e; anything else is refused)
+    type: object
+    properties:
+      type:
+        type: string
+        description: type of comment
+        enum:
         - COMMENT
         - ACTIVITY_REPORT_COMMENT
         - DATA_REVIEW_COMMENT
       status:
         description: status of this conversation
         type: string
-        enum:   
+        enum:
         - UNRESOLVED
-        - RESOLVED        
+        - RESOLVED
+    additionalProperties: false
 
   Conversation:
-    allOf:
-    - $ref: '#/definitions/ConversationInput'
-    - type: object    
-      properties:
-        conversation_id:  
-          type: string
-          description: id of the conversation
-        time_resolved:
-          description: Time the conversation was resolved
-          type: string
-        resolved_by:
-          description: name of the user who resolved the conversation
-          type: string
-        comments:
-          type: array
-          items:
-            $ref: '#/definitions/Comment'        
-            
+    type: object
+    properties:
+      type:
+        type: string
+        description: type of comment
+        enum:
+        - COMMENT
+        - ACTIVITY_REPORT_COMMENT
+        - DATA_REVIEW_COMMENT
+      status:
+        description: status of this conversation
+        type: string
+        enum:
+        - UNRESOLVED
+        - RESOLVED
+      conversation_id:
+        type: string
+        description: id of the conversation
+      time_resolved:
+        description: Time the conversation was resolved
+        type: string
+      resolved_by:
+        description: name of the user who resolved the conversation
+        type: string
+      comments:
+        type: array
+        items:
+          $ref: '#/definitions/Comment'
+
   CommentInput:
+    description: comment fields the UI sends (round 7e; the author and ids are set by the server)
+    type: object
     properties:
       content:
         type: string
-        description: comment text in HTML  
+        description: comment text in HTML
+    additionalProperties: false
 
   Comment:
-    allOf:
-    - $ref: '#/definitions/CommentInput'
-    - type: object    
-      properties:
-        comment_id:  
-          type: string
-          description: id of the comment    
-        time_updated:
-          description: Time the comment was created or updated
-          type: string     
-        user_name:
-          description: name of the user who commented
-          type: string
-        files:
-          type: array
-          items:
-            $ref: '#/definitions/FileInfo'    
+    type: object
+    properties:
+      content:
+        type: string
+        description: comment text in HTML
+      comment_id:
+        type: string
+        description: id of the comment
+      time_updated:
+        description: Time the comment was created or updated
+        type: string
+      user_name:
+        description: name of the user who commented
+        type: string
+      files:
+        type: array
+        items:
+          $ref: '#/definitions/FileInfo'
     
   ProcedureModification:
     description: modification from procedure and its status
@@ -18231,10 +18272,104 @@ definitions:
         type: integer
 
   ExecutionInfoInput:
-    allOf:
-    - $ref: '#/definitions/ExecutionInfo'
+    description: Input to create an execution. Everything else is set by the server.
+    type: object
+    additionalProperties: false
     required:
     - venue_id
+    properties:
+      venue_id:
+        description: The venue to run the execution on
+        type: string
+
+  ExecutionUpdateInput:
+    description: >-
+      Fields of an execution that callers may change with PATCH: the ones the UI sends,
+      plus status and current_step_id, which the execution service sets with the test
+      conductor's token. Status values that close or suspend an execution go through
+      POST /executions/{execution_id}/status. System-managed fields (test_conductors,
+      transitions, run_for_score, times, venue, counts) are rejected.
+    type: object
+    additionalProperties: false
+    properties:
+      description:
+        description: A high level description of the execution
+        type: string
+      activity_report_content:
+        description: input for activity report
+        type: string
+      data_review_content:
+        description: input for data review
+        type: string
+      mode:
+        description: execution mode
+        type: string
+        enum:
+          - MANUAL      
+          - AUTO
+      delay:
+        description: time in seconds to wait before executing the next step in AUTO mode    
+        type: integer
+      pause_conditions:
+        description: conditions to pause automatic execution
+        type: object
+        properties:
+          on_fail:
+            description: pause if step execution fails
+            type: boolean        
+          on_error:
+            description: pause if step execution errors
+            type: boolean
+          on_section_end:
+            description: pause if the end of section is reached
+            type: boolean   
+          on_procedure_end:
+            description: pause if the end of procedure is reached
+            type: boolean 
+          on_manual_input:
+            description: pause if the next step requires manual input
+            type: boolean 
+          on_command:
+            description: pause if the next step is a fsw command or sse command step
+            type: boolean
+          on_break_point:
+            description: pause if the next step has a break point
+            type: boolean                                
+      flight_dictionary_version:
+        description: The version of the flight dictionary selected for this execution
+        type: string    
+      sse_dictionary_version:
+        description: The version of the SSE dictionary selected for this execution
+        type: string                 
+      participants:
+        description: List of users who can update inputs to step
+        uniqueItems: true        
+        type: array
+        items:
+          type: string
+      redline_approvers:
+        description: List of users who can approve redline/blueline changes
+        uniqueItems: true        
+        type: array
+        items:
+          type: string
+      current_step_id:
+        description: id of the current step
+        type: string
+      current_step_title:
+        description: title of the current step       
+        type: string    
+      current_step_number:
+        description: number of the current step       
+        type: string
+      status:
+        description: Status of execution (open statuses only; see POST /executions/{execution_id}/status)
+        type: string
+        enum:
+          - IDLE
+          - RUNNING
+          - PAUSED
+          - HALTED
 
   DiscardInput:
     description: input to discard elements
@@ -18526,6 +18661,22 @@ definitions:
         - UNKNOWN
         - RETIRED
 
+  VenueStatusInput:
+    description: status an admin may set (Admin > Venues > Change Status); IN_USE and the test conductor are set by core
+    type: object
+    required:
+      - status
+    properties:
+      status:
+        type: string
+        description: New status of venue
+        enum:
+        - AVAILABLE
+        - DOWN
+        - UNKNOWN
+        - RETIRED
+    additionalProperties: false
+
   ProcedureInput:
     description: input to create a procedure
     type: object
@@ -18639,15 +18790,81 @@ definitions:
             - OBSOLETE
 
   ProcedureLabelInput:
-    description: input to create a procedure label
+    description: input to create a procedure label (name and description are required, as in the UI)
     type: object
+    required:
+      - name
+      - description
     properties:
       name: 
         description: Name of the procedure label
         type: string
+        minLength: 1
       description:
         description: A description of the label
         type: string 
+        minLength: 1
+    additionalProperties: false
+
+  ProcedurePatchInput:
+    description: input to update a procedure (the fields the UI sends)
+    type: object
+    properties:
+      title:
+        description: Title of the procedure
+        type: string
+      description:
+        description: A high level description of the procedure
+        type: string
+      institutional_id:
+        description: Unique id of the procedure in institutional CM
+        type: string
+      author:
+        description: The main author of the procedure
+        type: string
+      locked_by:
+        description: The user who has the edit lock of the working copy. Only the caller or '' (unlock).
+        type: string
+      hazardous:
+        description: true if the procedure includes hazardous activities
+        type: boolean
+      procedure_type:
+        description: The type of the procedure
+        type: string
+        enum:
+            - ''
+            - STR
+            - SOP
+            - Template
+            - V&V
+            - EIP
+            - Functional
+      labels:
+        description: Procedure labels added to procedure. Labels added must exist.
+        type: array
+        items:
+          $ref: '#/definitions/ProcedureLabelInfo'
+    additionalProperties: false
+
+  ProcedureVersionPatchInput:
+    description: >-
+      input to update a procedure version (the fields the UI sends): the description and revision
+      of a numbered version (Edit menu), or the dictionary versions of the working copy (version 0,
+      side panel Dictionaries). Dictionary versions must exist and be PUBLISHED or RELEASED ('' clears).
+    type: object
+    properties:
+      version_description:
+        description: Description of the version
+        type: string
+      institutional_release_id:
+        description: The corresponding release id in the institutional CM
+        type: string
+      flight_dictionary_version:
+        description: The version of the flight dictionary selected for the working copy
+        type: string
+      sse_dictionary_version:
+        description: The version of the SSE dictionary selected for the working copy
+        type: string
     additionalProperties: false
 
   ProcedureLabelInfo:
