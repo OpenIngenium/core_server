@@ -86,11 +86,11 @@ spec.
 
 ## Health and Logging
 
+- **Default scope:** operations without their own `security` block (all of them GETs) require `basic`. `DELETE /executions/{execution_id}` requires `admin`; the two search POSTs require `basic`; `boundary_elem` and `message` require an `execute:*` scope. See [Security](Security.md#authorization-scopes).
 - `GET /health` — no authentication required (empty `security` scopes list
   in the spec); always returns `{"status":"OK","message":""}`
   (`api/controllers/HealthService.js`).
-- `GET /logging` (no scope restriction beyond the document-wide default) /
-  `POST /logging` (requires the `admin` scope) — per
+- `GET /logging` / `POST /logging` (both require the `admin` scope) — per
   `Logging.js`/`LoggingService.js`, read or change the live Winston log
   level (`node_funcs.getLogging`/`updateLogging`) without restarting the
   process.
