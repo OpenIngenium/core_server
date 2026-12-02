@@ -46,7 +46,8 @@ auth, logging, and the Execution Monitor socket.
      `run_execution`/`update_step_result`), `warning` for `status ===
      'FAIL'`, and `info` otherwise.
 - **Auth middleware.** Passed to `swaggerSecurity()` as the `UserSecurity`
-  handler (see [Security](Security.md) for the full breakdown).
+  handler, created by `createUserSecurity(public_pem)` in
+  `api/helpers/user_security.js` (see [Security](Security.md) for the full breakdown).
 - **Validation error formatting.** The final middleware
   (`index.js:318-338`) converts `err.failedValidation` swagger errors into
   `400 {message: 'Failed schema validation', details: [...]}`, and otherwise
