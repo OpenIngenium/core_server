@@ -22,6 +22,12 @@ tests/unit/
 ├── config.test.js
 ├── search_definitions.test.js
 ├── step_definitions.test.js
+├── swagger_security.test.js       # scopes required by swagger.yaml (default basic; admin/basic/execute overrides)
+├── helpers/
+│   ├── user_security.test.js       # api/helpers/user_security.js: JWT verify, scope intersection, 401/403
+│   ├── execution_roles.test.js     # api/helpers/execution_roles.js: role per operation, every execute op covered
+│   ├── procedure_rules.test.js     # api/helpers/procedure_rules.js: working-copy lock, version workflow
+│   └── comment_rules.test.js       # api/helpers/comment_rules.js: comment ownership, FINALIZED, working copy
 ├── node_funcs.test.js              # pure/mockable helpers, logging, sleep, JWT parsing, ...
 ├── node_funcs_archive.test.js      # venues, venue groups, procedures, versions (archive CRUD)
 ├── node_funcs_compute.test.js      # compute_execution_element, refresh_execution, getVIs,
@@ -99,14 +105,10 @@ five `node_funcs*.test.js` files by concern rather than one giant file.
   `Procedure_Versions`, and the miscellaneous content controllers) are held
   at **100%** branches/functions/statements/lines. A regression in any of
   these fails `npm run test:coverage`.
-- **`partiallyCovered`** — currently only
-  `api/controllers/Procedure_VersionsService.js`, pinned at **99%
-  branches** (100% elsewhere). The one uncoverable branch is documented in
-  `jest.config.js`: `update_version_status` dereferences
-  `version_status_input.action` before a null-coalescing check can be
-  reached, so the `undefined → null` branch cannot be exercised without
-  triggering a pre-existing `500` — a known, documented limitation, not an
-  oversight.
+- **`partiallyCovered`** — currently empty. `api/controllers/Procedure_VersionsService.js`
+  was pinned at 99% branches until round 7d, when the scope checks that
+  dereferenced `version_status_input.action` moved to
+  `api/helpers/procedure_rules.js`; it is now in `fullyCovered`.
 - **`api/node_funcs.js`** — a **floor** threshold only (`branches: 64,
   functions: 73, statements: 75, lines: 75`), explicitly allowed to be
   below 100% because the remaining uncovered code is import/export
