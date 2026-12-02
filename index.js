@@ -17,6 +17,10 @@ var timeout = require('express-timeout-handler');
 var interceptor  = require('express-interceptor')
 const io = require('socket.io-client');
 const uuid = require('node-uuid');
+const { createUserSecurity } = require('./api/helpers/user_security');
+const { createExecutionRoleGuard } = require('./api/helpers/execution_roles');
+const { createProcedureRuleGuard } = require('./api/helpers/procedure_rules');
+const { createCommentRuleGuard } = require('./api/helpers/comment_rules');
 
 // swaggerRouter configuration
 var options = {
@@ -25,9 +29,30 @@ var options = {
 };
 
 var public_pem = config.public_pem;
+const userSecurity = createUserSecurity(public_pem);
 var ems_secret = config.ems_secret;
 
 var log = node_funcs.log;
+
+const executionRoleGuard = createExecutionRoleGuard({
+  getExecution: node_funcs.getExecution,
+  getVenueStatus: node_funcs.getVenueStatus,
+  getExecutionElement: node_funcs.getExecutionElement,
+  getExecutionSimpleElements: node_funcs.getExecutionSimpleElements
+}, log);
+
+const procedureRuleGuard = createProcedureRuleGuard({
+  getProcedure: node_funcs.getProcedure,
+  getVersion: node_funcs.getVersion
+}, log);
+
+const commentRuleGuard = createCommentRuleGuard({
+  getExecution: node_funcs.getExecution,
+  getExecutionConversation: node_funcs.getExecutionConversation,
+  getExecutionComment: node_funcs.getExecutionComment,
+  getProcedureConversation: node_funcs.getProcedureConversation,
+  getProcedureComment: node_funcs.getProcedureComment
+}, log);
 
 // set timeout
 let server_timeout_sec = parseInt(config.server_timeout_sec);
@@ -58,7 +83,7 @@ log.debug(`connecting to execution monitor: ${config.EXECUTION_MONITOR_URL}`);
 const socket = io(config.EXECUTION_MONITOR_URL, {
   transports: ['websocket'],
   autoConnect: false,
-  query: {secret: ems_secret}
+  auth: {secret: ems_secret}
 });
 
 socket.on('connect_error', function(error) {
@@ -260,53 +285,16 @@ swaggerTools.initializeMiddleware(swaggerDoc, function (middleware) {
     UserSecurity: function(req, security_defs, required_scopes, cb) {
       log.trace(`apiPath: ${req.swagger.apiPath}`);
       log.trace(`method: ${req.method}`);
-
-      // if the scope is explicitly specified as an empty list, do not check the token (e.g., 'health' end point)
-      if (Array.isArray(required_scopes) && (required_scopes.length == 0)) {
-        return cb(null);
-      }
-
-      let key = '';
-      let authorization_header = req.headers['authorization'] || req.headers['Authorization'] || '';
-      if (authorization_header.toLowerCase().startsWith('bearer ')) {
-        key = authorization_header.substring(7);
-      } 
-
-      if (key) {
-        let decoded = '';
-        try {
-          // log.debug(`jwt.verify key: ${key}`);
-          decoded = jwt.verify(key, public_pem, {
-            algorithms: ['RS256']
-          });
-        } catch (e) {
-          let err = new Error('access denied: ' + e.toString());
-          err.statusCode = 403;
-          return cb(err);
-        }
-  
-        const scopes = decoded['scopes'];
-        req.jwt = decoded;
-
-        const scope_names = scopes.map(scope => scope.hasOwnProperty('scope') ? scope.scope : scope);
-
-        const intersection_scopes = _.intersection(scope_names, required_scopes);
-
-        if (intersection_scopes.length > 0) {
-          return cb(null);
-        } else {
-          req.res.status(403).json({'message': 'user does not have the permission'});
-          req.res.end();  
-        }
-      } else {
-        req.res.status(401).json({'message': 'api key was not provided'});
-        req.res.end();
-      }
+      return userSecurity(req, security_defs, required_scopes, cb);
     }
   }));
 
   // Validate Swagger requests
   app.use(middleware.swaggerValidator());
+
+  app.use(executionRoleGuard);
+  app.use(procedureRuleGuard);
+  app.use(commentRuleGuard);
 
   // Route validated requests to appropriate controller
   app.use(middleware.swaggerRouter(options));
