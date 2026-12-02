@@ -55,7 +55,8 @@ flowchart TB
 ### `index.js` — HTTP bootstrap, authn/authz, eventing
 Owns process-wide concerns that apply to every request: request timeout,
 body-size limits, request logging, JWT verification + scope authorization
-(the `UserSecurity` handler passed to `swaggerSecurity()`), and the
+(the `UserSecurity` handler passed to `swaggerSecurity()`, built by
+`api/helpers/user_security.js`), and the
 response **interceptor** that, after every successful `POST`/`PUT`/`PATCH`/
 `DELETE`, emits an `execution-event` or `procedure-event` message over the
 Execution Monitor socket and writes a structured Winston log entry
