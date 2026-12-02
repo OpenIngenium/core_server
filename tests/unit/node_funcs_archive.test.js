@@ -42,10 +42,12 @@ beforeEach(() => {
 
 describe('node_funcs venue group helpers', () => {
   it('createVenueGroup posts and returns data', async () => {
+    axios.get.mockResolvedValue({ data: [], headers: { 'x-total-count': 0 } });
     axios.post.mockResolvedValue({ data: { id: 'g1' } });
     await expect(node_funcs.createVenueGroup({ name: 'g' }, KEY)).resolves.toEqual({ id: 'g1' });
     expect(axios.post).toHaveBeenCalledWith(`${AL}/venue_groups`, { name: 'g' }, AUTH);
   });
+
   it('createVenueGroup rejects with a transformed error', async () => {
     axios.post.mockRejectedValue(new Error('boom'));
     await expect(node_funcs.createVenueGroup({}, KEY)).rejects.toHaveProperty('message', 'boom');
@@ -62,6 +64,7 @@ describe('node_funcs venue group helpers', () => {
   });
 
   it('updateVenueGroup patches', async () => {
+    axios.get.mockResolvedValue({ data: [], headers: { 'x-total-count': 0 } });
     axios.patch.mockResolvedValue({});
     await expect(node_funcs.updateVenueGroup('g1', { name: 'x' }, KEY)).resolves.toBeUndefined();
     expect(axios.patch).toHaveBeenCalledWith(`${AL}/venue_groups/g1`, { name: 'x' }, AUTH);
@@ -214,6 +217,11 @@ describe('node_funcs procedure/version helpers', () => {
 });
 
 describe('node_funcs createArchiveElement', () => {
+  // the step palette lookup (round 7d): every type enabled by default
+  beforeEach(() => {
+    axios.get.mockImplementation(async (url, opts) => ({ data: [{ step_type: opts.params.step_type, enable_disable: 'ENABLE' }] }));
+  });
+
   it('rejects when neither execution_id nor procedure_id is given', async () => {
     await expect(node_funcs.createArchiveElement(null, null, 'STEP', 'CMD', {}, null, null, KEY))
       .rejects.toBe('execution_id or procedure_id was not specified');
@@ -268,6 +276,59 @@ describe('node_funcs createArchiveElement', () => {
       { elem_type: 'SECTION' },
       { params: {}, headers: { Authorization: KEY } }
     );
+  });
+
+  it('round 7d: refuses a step type that is disabled in the palette', async () => {
+    axios.get.mockResolvedValue({ data: [{ step_type: 'CMD', enable_disable: 'DISABLE' }] });
+    await expect(node_funcs.createArchiveElement('e', null, 'STEP', 'CMD', {}, null, null, KEY))
+      .rejects.toEqual({ message: 'Step type CMD is disabled in the step palette.', http_code_at_source: 400 });
+    expect(axios.get).toHaveBeenCalledWith(`${DL}/step_palette/built_in`, { params: { step_type: 'CMD' }, headers: { Authorization: KEY } });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
+  it('round 7d: sections, paragraphs and procedure sections are looked up by element type', async () => {
+    axios.get.mockResolvedValue({ data: [{ step_type: 'SECTION', enable_disable: 'DISABLE' }] });
+    await expect(node_funcs.createArchiveElement(null, 'p', 'SECTION', null, null, null, null, KEY)).rejects.toMatchObject({ http_code_at_source: 400 });
+  });
+
+  it('round 7d: a type that is not in the palette, or an empty or non-array answer, is not checked', async () => {
+    axios.post.mockResolvedValue({ data: { id: 's' } });
+    axios.get.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: [{ step_type: 'OTHER', enable_disable: 'DISABLE' }] });
+    await node_funcs.createArchiveElement('e', null, 'STEP', 'ANALYSIS', {}, null, null, KEY);
+    await node_funcs.createArchiveElement('e', null, 'STEP', 'ANALYSIS', {}, null, null, KEY);
+    await node_funcs.createArchiveElement('e', null, 'STEP', 'ANALYSIS', {}, null, null, KEY);
+    expect(axios.post).toHaveBeenCalledTimes(3);
+  });
+
+  it('round 7d: a custom script must be in the custom palette (execution or authoring input)', async () => {
+    axios.post.mockResolvedValueOnce({ data: [{ step_id: 'sc1' }] }).mockResolvedValueOnce({ data: { id: 's' } });
+    await expect(node_funcs.createArchiveElement('e', null, 'STEP', 'CUSTOM_SCRIPT', { execution_user_input: { script_id: 'sc1' } }, null, null, KEY))
+      .resolves.toEqual({ id: 's' });
+    expect(axios.post).toHaveBeenNthCalledWith(1, `${DL}/step_palette/custom/bulk_query`, ['sc1'], AUTH);
+    expect(axios.get).not.toHaveBeenCalled();
+
+    axios.post.mockReset();
+    axios.post.mockResolvedValueOnce({ data: [] });
+    await expect(node_funcs.createArchiveElement(null, 'p', 'STEP', 'CUSTOM_SCRIPT', { execution_user_input: {}, authoring_user_input: { script_id: 'gone' } }, null, null, KEY))
+      .rejects.toEqual({ message: 'Custom script gone is not in the step palette.', http_code_at_source: 400 });
+    axios.post.mockResolvedValueOnce({ data: null });
+    await expect(node_funcs.createArchiveElement(null, 'p', 'STEP', 'CUSTOM_SCRIPT', { authoring_user_input: { script_id: 'gone' } }, null, null, KEY))
+      .rejects.toMatchObject({ http_code_at_source: 400 });
+  });
+
+  it('round 7d: a custom script step without a script id is checked as the built-in CUSTOM_SCRIPT type', async () => {
+    axios.post.mockResolvedValue({ data: { id: 's' } });
+    await node_funcs.createArchiveElement('e', null, 'STEP', 'CUSTOM_SCRIPT', { execution_user_input: {} }, null, null, KEY);
+    expect(axios.get).toHaveBeenCalledWith(`${DL}/step_palette/built_in`, expect.objectContaining({ params: { step_type: 'CUSTOM_SCRIPT' } }));
+  });
+
+  it('round 7d: refuses when the step palette cannot be read (fail closed)', async () => {
+    axios.get.mockRejectedValueOnce({ response: { status: 500, data: { message: 'down' } } });
+    await expect(node_funcs.createArchiveElement('e', null, 'STEP', 'CMD', {}, null, null, KEY))
+      .rejects.toEqual({ message: 'Could not check the step palette: down', http_code_at_source: 500 });
+    axios.get.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    await expect(node_funcs.createArchiveElement('e', null, 'STEP', 'CMD', {}, null, null, KEY))
+      .rejects.toEqual({ message: 'Could not check the step palette: ECONNREFUSED', http_code_at_source: 503 });
   });
 
   it('creates a PARAGRAPH', async () => {
@@ -416,6 +477,52 @@ describe('node_funcs execution CRUD', () => {
     axios.patch.mockRejectedValue(new Error('boom'));
     await expect(node_funcs.updateExecution('e1', {}, KEY)).rejects.toHaveProperty('message', 'boom');
   });
+
+  // round 7e (CORE-12): the Dictionaries dropdown lists only PUBLISHED and RELEASED versions
+  describe('dictionary versions (updateExecution, updateVersion)', () => {
+    const dict = (state) => ({ data: { dictionary_version: 'v', state } });
+    it.each(['PUBLISHED', 'RELEASED'])('a %s version is accepted', async (state) => {
+      axios.get.mockResolvedValue(dict(state));
+      axios.patch.mockResolvedValue({ data: { ok: 1 } });
+      await expect(node_funcs.updateExecution('e1', { flight_dictionary_version: 'R1.0/a b', sse_dictionary_version: 's1' }, KEY)).resolves.toEqual({ ok: 1 });
+      expect(axios.get).toHaveBeenCalledWith(`${DL}/dictionaries/flight/versions/R1.0%2Fa%20b`, AUTH);
+      expect(axios.get).toHaveBeenCalledWith(`${DL}/dictionaries/sse/versions/s1`, AUTH);
+      await expect(node_funcs.updateVersion('p', 0, { sse_dictionary_version: 's1' }, KEY)).resolves.toEqual({ ok: 1 });
+    });
+    it.each(['NOT_PUBLISHED', 'RETIRED', undefined])('a %s version is refused (400) before archive is called', async (state) => {
+      axios.get.mockResolvedValue(dict(state));
+      await expect(node_funcs.updateExecution('e1', { sse_dictionary_version: 's1' }, KEY)).rejects.toEqual({
+        message: `The sse dictionary version s1 is ${state || 'in an unknown state'}; only PUBLISHED or RELEASED versions can be selected.`,
+        http_code_at_source: 400
+      });
+      await expect(node_funcs.updateVersion('p', 0, { flight_dictionary_version: 'f1' }, KEY)).rejects.toHaveProperty('http_code_at_source', 400);
+      expect(axios.patch).not.toHaveBeenCalled();
+    });
+    it('an empty response is refused', async () => {
+      axios.get.mockResolvedValue({ data: null });
+      await expect(node_funcs.updateExecution('e1', { sse_dictionary_version: 's1' }, KEY)).rejects.toHaveProperty('http_code_at_source', 400);
+    });
+    it('an unknown version is refused (400); dict_service errors refuse the change (its status, else 503)', async () => {
+      axios.get.mockRejectedValueOnce({ response: { status: 404, data: { message: 'not found' } } });
+      await expect(node_funcs.updateExecution('e1', { flight_dictionary_version: 'x' }, KEY)).rejects.toEqual({
+        message: 'The flight dictionary version x does not exist.', http_code_at_source: 400
+      });
+      axios.get.mockRejectedValueOnce({ response: { status: 403, data: { message: 'no basic' } } });
+      await expect(node_funcs.updateExecution('e1', { flight_dictionary_version: 'x' }, KEY)).rejects.toEqual({
+        message: 'Could not check the flight dictionary version: no basic', http_code_at_source: 403
+      });
+      axios.get.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      await expect(node_funcs.updateVersion('p', 0, { sse_dictionary_version: 's' }, KEY)).rejects.toHaveProperty('http_code_at_source', 503);
+      expect(axios.patch).not.toHaveBeenCalled();
+    });
+    it('clearing ("") and other fields do not call dict_service', async () => {
+      axios.patch.mockResolvedValue({ data: { ok: 1 } });
+      await node_funcs.updateExecution('e1', { flight_dictionary_version: '', sse_dictionary_version: '', mode: 'AUTO' }, KEY);
+      await node_funcs.updateExecution('e1', null, KEY);
+      await node_funcs.updateVersion('p', 1, { version_description: 'd' }, KEY);
+      expect(axios.get).not.toHaveBeenCalled();
+    });
+  });
   it('getAllExecutions returns list with total_count', async () => {
     axios.get.mockResolvedValue({ data: [1], headers: { 'x-total-count': 1 } });
     await expect(node_funcs.getAllExecutions({ limit: 5 }, KEY)).resolves.toEqual({ executions: [1], total_count: 1 });
@@ -490,6 +597,7 @@ describe('node_funcs conversation/comment/label/element wrappers (data-driven)',
   it('getProcedureLabels returns list + total_count', async () => {
     axios.get.mockResolvedValue({ data: [1], headers: { 'x-total-count': 1 } });
     await expect(node_funcs.getProcedureLabels(0, 10, 'ASC', 'n', 'd', KEY)).resolves.toEqual({ procedure_labels: [1], total_count: 1 });
+    expect(axios.get).toHaveBeenLastCalledWith(`${AL}/procedures/labels`, { params: { limit: 10, sort: 'ASC', procedure_label_name: 'n', description: 'd' }, headers: { Authorization: KEY } });
     axios.get.mockRejectedValue(new Error('boom'));
     await expect(node_funcs.getProcedureLabels(0, 10, 'ASC', 'n', 'd', KEY)).rejects.toHaveProperty('message', 'boom');
   });
@@ -618,9 +726,13 @@ describe('node_funcs file read/list/delete helpers', () => {
 
 describe('node_funcs version + element mutation helpers', () => {
   it('createProcedureVersion / updateVersion / updateVersionStatus', async () => {
+    jwt.verify.mockReturnValue({ username: 'alice' });
     axios.post.mockResolvedValue({ data: { v: 1 } });
-    await expect(node_funcs.createProcedureVersion('p', { m: 1 }, KEY)).resolves.toEqual({ v: 1 });
-    expect(axios.post).toHaveBeenLastCalledWith(`${AL}/procedures/p/versions`, { m: 1 }, AUTH);
+    await expect(node_funcs.createProcedureVersion('p', { m: 1, version_author: 'mallory' }, KEY)).resolves.toEqual({ v: 1 });
+    // round 7d: the version author is the caller
+    expect(axios.post).toHaveBeenLastCalledWith(`${AL}/procedures/p/versions`, { m: 1, version_author: 'alice' }, AUTH);
+    await node_funcs.createProcedureVersion('p', null, KEY);
+    expect(axios.post).toHaveBeenLastCalledWith(`${AL}/procedures/p/versions`, { version_author: 'alice' }, AUTH);
     axios.patch.mockResolvedValue({ data: { v: 2 } });
     await expect(node_funcs.updateVersion('p', 1, { m: 1 }, KEY)).resolves.toEqual({ v: 2 });
     expect(axios.patch).toHaveBeenLastCalledWith(`${AL}/procedures/p/versions/1`, { m: 1 }, AUTH);
@@ -629,6 +741,7 @@ describe('node_funcs version + element mutation helpers', () => {
     expect(axios.post).toHaveBeenLastCalledWith(`${AL}/procedures/p/versions/1/status`, { action: 'APPROVE' }, AUTH);
   });
   it('createProcedureVersion rejects on error', async () => {
+    jwt.verify.mockReturnValue({ username: 'alice' });
     axios.post.mockRejectedValue(new Error('boom'));
     await expect(node_funcs.createProcedureVersion('p', {}, KEY)).rejects.toHaveProperty('message', 'boom');
   });
@@ -934,14 +1047,15 @@ describe('node_funcs execution engine helpers', () => {
 
   describe('continue_execution', () => {
     it('continues when the caller is the test conductor', async () => {
-      jwt.verify.mockReturnValue({ username: 'alice' });
+      jwt.verify.mockReturnValue({ username: 'alice', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] });
+      const venue = { venue: 1, type: 'WSTS', venue_group_id: 'G1' };
       axios.get
         .mockResolvedValueOnce({ data: { venue_id: 'v' } })   // getExecution
         .mockResolvedValueOnce({ data: { test_conductor: 'alice' } }) // getVenueStatus
-        .mockResolvedValueOnce({ data: { venue: 1 } });        // venue info
+        .mockResolvedValueOnce({ data: venue });        // venue info
       axios.put.mockResolvedValue({ data: {} });
       await node_funcs.continue_execution('e', KEY);
-      expect(axios.put).toHaveBeenCalledWith(`${EL2}/executions/e`, { venue: 1 }, AUTH);
+      expect(axios.put).toHaveBeenCalledWith(`${EL2}/executions/e`, venue, AUTH);
     });
     it('rejects when the caller is not the test conductor', async () => {
       jwt.verify.mockReturnValue({ username: 'bob' });
@@ -962,7 +1076,7 @@ describe('node_funcs execution engine helpers', () => {
       await expect(node_funcs.runExecution('e', '', 'STEP', KEY)).rejects.toMatch(/not found/);
     });
     it('runs the current step when the caller is the test conductor', async () => {
-      jwt.verify.mockReturnValue({ username: 'alice' });
+      jwt.verify.mockReturnValue({ username: 'alice', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] });
       axios.get
         .mockResolvedValueOnce({ data: { status: 'IDLE', current_step_id: 's1', venue_id: 'v' } }) // getExecution
         .mockResolvedValueOnce({ data: { test_conductor: 'alice' } });                              // getVenueStatus
@@ -979,8 +1093,17 @@ describe('node_funcs execution engine helpers', () => {
       await expect(node_funcs.runExecution('e', '', 'STEP', KEY)).rejects.toHaveProperty('message', expect.stringMatching(/not the current test conductor/));
       expect(axios.patch).toHaveBeenCalled();
     });
+    it('keeps the original error when the IDLE reset is refused (round 7c-2: only the TC may PATCH status)', async () => {
+      jwt.verify.mockReturnValue({ username: 'bob' });
+      axios.get
+        .mockResolvedValueOnce({ data: { status: 'IDLE', current_step_id: 's1', venue_id: 'v' } })
+        .mockResolvedValueOnce({ data: { test_conductor: 'alice' } });
+      axios.patch.mockRejectedValue({ response: { status: 403, data: { message: 'Not allowed' } } });
+      await expect(node_funcs.runExecution('e', '', 'STEP', KEY)).rejects.toHaveProperty('message', expect.stringMatching(/not the current test conductor/));
+      expect(axios.patch).toHaveBeenCalled();
+    });
     it('runStep returns {} on a 202 accepted response', async () => {
-      jwt.verify.mockReturnValue({ username: 'alice' });
+      jwt.verify.mockReturnValue({ username: 'alice', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] });
       axios.get
         .mockResolvedValueOnce({ data: { status: 'IDLE', current_step_id: 's1', venue_id: 'v' } })
         .mockResolvedValueOnce({ data: { test_conductor: 'alice' } });
@@ -1071,15 +1194,22 @@ describe('node_funcs import_procedure_section', () => {
 
 describe('node_funcs create + compute + refresh', () => {
   it('createExecution orchestrates archive + execution service + venue status', async () => {
-    jwt.verify.mockReturnValue({ username: 'alice' });
-    axios.get.mockResolvedValue({ data: { venue: 1 } });                       // get venue
+    jwt.verify.mockReturnValue({ username: 'alice', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] });
+    const venue = { venue: 1, type: 'WSTS', venue_group_id: 'G1', venue_status: { status: 'AVAILABLE' } };
+    axios.get.mockResolvedValue({ data: venue });                       // get venue
     axios.post.mockResolvedValue({ data: { execution_id: 'e1', time_started: 't' } }); // create execution
     axios.put.mockResolvedValue({ data: {} });                                // execution service
     axios.patch.mockResolvedValue({ data: {} });                              // venue status
     await expect(node_funcs.createExecution({ venue_id: 'v' }, KEY)).resolves.toEqual({ execution_id: 'e1', time_started: 't' });
     expect(axios.post).toHaveBeenCalledWith(`${AL}/executions`, expect.objectContaining({ venue_id: 'v', test_conductors: ['alice'] }), AUTH);
-    expect(axios.put).toHaveBeenCalledWith(`${EL2}/executions/e1`, { venue: 1 }, AUTH);
+    expect(axios.put).toHaveBeenCalledWith(`${EL2}/executions/e1`, venue, AUTH);
     expect(axios.patch).toHaveBeenCalledWith(`${AL}/venues/v/status`, expect.objectContaining({ status: 'IN_USE', test_conductor: 'alice', execution_id: 'e1' }), AUTH);
+  });
+  it.each(['RETIRED', 'UNKNOWN', 'DOWN', 'IN_USE', undefined])('createExecution refuses a %s venue with 409', async (status) => {
+    jwt.verify.mockReturnValue({ username: 'alice', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] });
+    axios.get.mockResolvedValue({ data: { name: 'V', type: 'WSTS', venue_group_id: 'G1', venue_status: status ? { status } : undefined } });
+    await expect(node_funcs.createExecution({ venue_id: 'v' }, KEY)).rejects.toMatchObject({ http_code_at_source: 409 });
+    expect(axios.post).not.toHaveBeenCalled();
   });
   it('createExecution rejects when the venue lookup fails', async () => {
     jwt.verify.mockReturnValue({ username: 'alice' });
@@ -1133,11 +1263,11 @@ describe('node_funcs step override lifecycle', () => {
   });
   it('override_step rejects a non PASS/FAIL status', async () => {
     axios.get.mockResolvedValue({ data: { number: '1', execution: { meta_data: { status: 'RUNNING' } } } });
-    await expect(node_funcs.override_step('e', 'el', {}, KEY)).rejects.toMatch(/not PASS or FAIL/);
+    await expect(node_funcs.override_step('e', 'el', { override_justification: 'x' }, KEY)).rejects.toMatch(/not PASS or FAIL/);
   });
   it('override_step rejects a non-executable step', async () => {
     axios.get.mockResolvedValue({ data: { number: '1', executable: 'PENDING', execution: { meta_data: { status: 'PASS' } } } });
-    await expect(node_funcs.override_step('e', 'el', {}, KEY)).rejects.toMatch(/non-executable/);
+    await expect(node_funcs.override_step('e', 'el', { override_justification: 'x' }, KEY)).rejects.toMatch(/non-executable/);
   });
 
   it('update_override_step updates an overridden step', async () => {
@@ -1147,7 +1277,7 @@ describe('node_funcs step override lifecycle', () => {
   });
   it('update_override_step rejects a step that was not overridden', async () => {
     axios.get.mockResolvedValue({ data: { number: '1', execution: { meta_data: { status: 'PASS' } } } });
-    await expect(node_funcs.update_override_step('e', 'el', {}, KEY)).rejects.toMatch(/has not been overriden/);
+    await expect(node_funcs.update_override_step('e', 'el', { override_justification: 'x' }, KEY)).rejects.toMatch(/has not been overriden/);
   });
 
   it('discard_override_step reverts OVERRIDE_FAIL to PASS and OVERRIDE_PASS to FAIL', async () => {
@@ -1175,6 +1305,40 @@ describe('node_funcs input-validation guards', () => {
   });
   it('suspend_resume_execution rejects when target_execution_id is missing', async () => {
     await expect(node_funcs.suspend_resume_execution('e', {}, KEY)).rejects.toMatch(/Target execution id was not provided/);
+  });
+  describe('updateExecutionStatus transitions (as offered by the UI)', () => {
+    const EXEC = { username: 'u', scopes: [{ scope: 'execute:wsts', venue_group_id: 'G1' }] };
+    const ADMIN = { username: 'a', scopes: [{ scope: 'admin', venue_group_id: '' }] };
+    function setup(current) {
+      axios.get.mockImplementation((url) => {
+        if (/\/executions\/[^/]+$/.test(url)) return Promise.resolve({ data: { status: current, venue_id: 'v' } });
+        if (/\/venues\/[^/]+$/.test(url)) return Promise.resolve({ data: { name: 'V', venue_status: { status: 'IN_USE', execution_id: 'e' } } });
+        return Promise.resolve({ data: [], headers: {} });
+      });
+      axios.post.mockImplementation((url, body) => Promise.resolve({ data: { status: body && body.status } }));
+      axios.patch.mockResolvedValue({ data: {} });
+      axios.delete.mockResolvedValue({ data: {} });
+    }
+    it.each([
+      ['IDLE', 'SUSPENDED', EXEC], ['RUNNING', 'SUSPENDED', EXEC], ['IDLE', 'CLOSED', EXEC], ['SUSPENDED', 'CLOSED', EXEC],
+      ['PAUSED', 'IDLE', EXEC], ['IDLE', 'IDLE', EXEC], ['CLOSED', 'IN_REVIEW', EXEC], ['IN_REVIEW', 'FINALIZED', EXEC],
+      ['IN_REVIEW', 'CLOSED', EXEC], ['FINALIZED', 'FINALIZED', EXEC], ['FINALIZED', 'IN_REVIEW', ADMIN],
+      ['FINALIZED', 'IN_REVIEW', { username: 's', scopes: ['admin'] }]
+    ])('%s -> %s is allowed', async (from, to, token) => {
+      jwt.verify.mockReturnValue(token);
+      setup(from);
+      await expect(node_funcs.updateExecutionStatus('e', { status: to }, KEY)).resolves.toEqual({ status: to });
+    });
+    it.each([
+      ['IDLE', 'IN_REVIEW', EXEC, 409], ['RUNNING', 'FINALIZED', EXEC, 409], ['SUSPENDED', 'IN_REVIEW', EXEC, 409],
+      ['CLOSED', 'FINALIZED', EXEC, 409], ['FINALIZED', 'CLOSED', EXEC, 409], ['FINALIZED', 'IN_REVIEW', EXEC, 403],
+      ['FINALIZED', 'IN_REVIEW', { username: 'x' }, 403]
+    ])('%s -> %s is refused with %s', async (from, to, token, code) => {
+      jwt.verify.mockReturnValue(token);
+      setup(from);
+      await expect(node_funcs.updateExecutionStatus('e', { status: to }, KEY)).rejects.toMatchObject({ http_code_at_source: code });
+      expect(axios.post).not.toHaveBeenCalled();
+    });
   });
   it('updateExecutionStatus rejects reopening a closed execution', async () => {
     axios.get.mockResolvedValue({ data: { status: 'CLOSED', venue_id: 'v' } });
@@ -1380,6 +1544,36 @@ describe('node_funcs procedure CRUD wrappers', () => {
     expect(axios.patch).toHaveBeenCalledWith(`${AL}/procedures/p`, { title: 't' }, AUTH);
     axios.patch.mockRejectedValue(new Error('boom'));
     await expect(node_funcs.updateProcedure('p', {}, KEY)).rejects.toHaveProperty('message', 'boom');
+  });
+
+  describe('round 7d: labels added to a procedure must exist', () => {
+    const answer = (procedure, labels) => async (url) => (url.endsWith('/procedures/labels')
+      ? { data: labels, headers: { 'x-total-count': (labels || []).length } }
+      : { data: procedure });
+
+    it('accepts existing labels and keeps labels the procedure already has (even if deleted since)', async () => {
+      axios.get.mockImplementation(answer({ labels: [{ label_id: 'old' }] }, [{ label_id: 'L1' }]));
+      axios.patch.mockResolvedValue({ data: {} });
+      await node_funcs.updateProcedure('p', { labels: [{ label_id: 'old' }, { label_id: 'L1' }] }, KEY);
+      expect(axios.get).toHaveBeenCalledWith(`${AL}/procedures/labels`, { params: { limit: 10000 }, headers: { Authorization: KEY } });
+      expect(axios.patch).toHaveBeenCalled();
+    });
+
+    it('does not read the label list when nothing is added (removing labels)', async () => {
+      axios.get.mockImplementation(answer({ labels: [{ label_id: 'old' }, { label_id: 'L1' }] }, []));
+      axios.patch.mockResolvedValue({ data: {} });
+      await node_funcs.updateProcedure('p', { labels: [{ label_id: 'L1' }] }, KEY);
+      expect(axios.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses unknown labels with 400', async () => {
+      axios.get.mockImplementation(answer({}, null));
+      await expect(node_funcs.updateProcedure('p', { labels: [{ label_id: 'X' }, { label_id: 'Y' }] }, KEY))
+        .rejects.toEqual({ message: 'Unknown procedure label(s): X, Y', http_code_at_source: 400 });
+      axios.get.mockImplementation(answer({ labels: 'none' }, [{ label_id: 'L1' }]));
+      await expect(node_funcs.updateProcedure('p', { labels: [{ label_id: 'Z' }] }, KEY)).rejects.toMatchObject({ http_code_at_source: 400 });
+      expect(axios.patch).not.toHaveBeenCalled();
+    });
   });
 
   it('getProcedure derives the four status values', async () => {
