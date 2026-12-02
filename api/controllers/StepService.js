@@ -217,7 +217,7 @@ exports.override_step = async function(args, res, next, headers) {
     res.status(200).json(data);
   } catch (err) {
     const err_data = node_funcs.push_error('Error when overriding status of step', err);
-    res.status(400).json(err_data);    
+    res.status(err_data.http_code_at_source || 400).json(err_data);
   }
 }
 
@@ -239,7 +239,7 @@ exports.update_override_step = async function(args, res, next, headers) {
     res.status(200).json(data);
   } catch (err) {
     const err_data = node_funcs.push_error('Error when updating override status of step', err);
-    res.status(400).json(err_data);    
+    res.status(err_data.http_code_at_source || 400).json(err_data);
   }
 }
 
@@ -259,6 +259,6 @@ exports.discard_override_step = async function(args, res, next, headers) {
     res.status(200).json(data);
   } catch (err) {
     const err_data = node_funcs.push_error('Error when discarding overriden status of step', err);
-    res.status(400).json(err_data);    
+    res.status(err_data.http_code_at_source || 400).json(err_data);
   }
 }
