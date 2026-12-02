@@ -64,10 +64,12 @@ rely on it (265 of them; `tests/unit/swagger_security.test.js` fails if a
 non-GET operation falls back to it). Individual operations declare other
 scopes: e.g. `POST /executions` requires one of
 `execute:wsts`/`execute:testbed`/`execute:sit`/`execute:other`; `GET` and
-`POST /logging` and `DELETE /executions/{execution_id}` require `admin`; the
+`POST /logging` require `admin`; the
 two search POSTs (`/executions/{id}/search`,
-`/procedures/{id}/versions/{v}/search`) require `basic`; `boundary_elem` and
-`message` require an `execute:*` scope. A role without `basic` therefore
+`/procedures/{id}/versions/{v}/search`) require `basic`; `boundary_elem`,
+`message` and `DELETE /executions/{execution_id}` require an `execute:*` scope
+(the UI grants `delete` on `Execution` to the `execute:*` scopes only, and has no
+delete-execution button). A role without `basic` therefore
 can't read through core (the UI's Execution and Authoring pages require
 `basic` too). **Scope
 requirements are declared per-operation in the spec** — consult
@@ -108,7 +110,7 @@ caller's role in the execution for every `execute:*` operation on
 | TC, participant or approver | modify (start a redline), justify, discard. Justifying an `APPROVED` redline, and bulk justify/discard of a set that includes one, needs the TC or an approver |
 | TC or approver | approve (single and bulk) |
 | per field | `PATCH /executions/{id}`: `description` → TC, participant or approver; `activity_report_content`/`data_review_content` → anyone with the execute scope; every other field (mode, delay, pause conditions, dictionaries, participants, approvers, current step, status) → TC |
-| unchanged | create, import, resume, run, continue (their own checks), execution-level files (activity report / data review), the switch-wait GETs, as-run review status changes (`CLOSED`/`IN_REVIEW`/`FINALIZED`) |
+| unchanged | create, import, delete (the UI has no delete flow; the execute scope is all it grants), resume, run, continue (their own checks), execution-level files (activity report / data review), the switch-wait GETs, as-run review status changes (`CLOSED`/`IN_REVIEW`/`FINALIZED`) |
 
 - Refusal: `403 "Not allowed: <operationId> on execution <id> can only be done
   by <role>."`. An unknown execution gives `404`; if archive can't be read the
