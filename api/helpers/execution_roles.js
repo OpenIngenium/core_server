@@ -38,7 +38,8 @@ const NEEDS_VENUE = ['tc', 'participants', 'approvers', 'members', 'tc_or_one_of
 
 const UNGUARDED = [
   'create_execution', 'import_execution', 'resume_execution', 'run_execution', 'continue_execution',
-  'execution_upload_file', 'execution_delete_file', 'get_switch_wait', 'get_switch_wait_flag'
+  'execution_upload_file', 'execution_delete_file', 'get_switch_wait', 'get_switch_wait_flag',
+  'delete_execution'
 ];
 
 const STATIC_RULES = {
