@@ -145,7 +145,20 @@ key configured via `PUBLIC_PEM` and checks the token's `scopes` claim against
 the scopes required by each operation (defined in
 `api/swagger/swagger.yaml`). Requests without a recognized bearer token
 receive `401`; requests with a token lacking the required scope receive
-`403`.
+`403`. Operations without their own `security` block (all GETs) require the
+`basic` scope; `GET`/`POST /logging` and `DELETE /executions/{execution_id}`
+require `admin`. Starting, resuming, continuing and running an execution also require the
+execute scope for the venue's type on the venue's group, as in the UI. Create and update accept only the fields the
+UI sends, and status changes follow the transitions the UI offers. Every
+other execution operation also checks the caller's role in that execution,
+as the UI does: test conductor, one of the test conductors, participant,
+redline approver or admin (see [Security](docs/Security.md#execution-roles)). Authoring follows the UI's working-copy
+lock and version workflow, and new elements must be of a type the step
+palette offers (see [Security](docs/Security.md#authoring-rules)). Comments
+follow the UI's ownership rules (edit: author; delete: author or admin) and
+can't change on FINALIZED executions or working copies; dictionary versions
+must be PUBLISHED or RELEASED; venue and venue-group inputs accept only the
+Admin pages' fields (see [Security](docs/Security.md#comments-and-conversations)).
 
 ### Core resources
 
