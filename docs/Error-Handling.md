@@ -75,6 +75,17 @@ observable inconsistency in the codebase, not a documentation gap — treat it
 as something to be aware of when a client needs to distinguish
 "forbidden" from "bad request" on step-type endpoints specifically.
 
+The execution role check (`api/helpers/execution_roles.js`, see
+[Security](Security.md#execution-roles)) runs before any controller, so its
+refusals are always `403` (`404` for an unknown execution), on every
+endpoint. The step override handlers (`StepService.js`) also honor
+`http_code_at_source` (`400` blank justification, `409` FINALIZED).
+
+The authoring and comment rules (`procedure_rules.js`, `comment_rules.js`)
+also run before the controllers (`403`/`409`). Since round 7e,
+`update_version` honors `http_code_at_source` too (`400` unknown dictionary
+version, `503` dict_service unreachable).
+
 ## Validation errors
 
 Schema-validation failures (from `swaggerValidator()`) never reach a
@@ -96,7 +107,7 @@ in-flight downstream calls.
 ## Auth errors
 
 Authentication/authorization failures are generated **before** any
-controller runs, directly by the `UserSecurity` handler in `index.js`, and
+controller runs, directly by the `UserSecurity` handler (`api/helpers/user_security.js`, wired in `index.js`), and
 do not go through `transform_axios_error`/`push_error` at all:
 - `401 {"message": "api key was not provided"}` — missing/malformed bearer token
 - `403 {"message": "access denied: <jwt error>"}` — token failed `jwt.verify`
