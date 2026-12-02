@@ -29,8 +29,8 @@ itself:
 Cause: the token verified successfully, but its `scopes` claim has no
 intersection with the operation's required scopes (`api/helpers/user_security.js`),
 or it has no `scopes` claim at all. Since 2026-11-19 reads (every GET without
-its own `security:` block) require `basic`, `GET /logging` and
-`DELETE /executions/{id}` require `admin`. Check the specific operation's
+its own `security:` block) require `basic`, `GET /logging` requires `admin`
+and `DELETE /executions/{id}` requires an `execute:*` scope. Check the specific operation's
 `security:` block (or the document default) in `api/swagger/swagger.yaml`
 (see [API Reference](API-Reference.md) and [Security](Security.md)) against
 the token's `scopes` claim.
