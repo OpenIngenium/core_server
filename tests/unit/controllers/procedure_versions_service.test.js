@@ -131,6 +131,12 @@ describe('Procedure_VersionsService', () => {
     await okc(V.update_version, node_funcs.updateVersion, { procedure_id: sv('p'), version: sv(1), version_meta_data: sv({ m: 1 }) }, ['p', 1, { m: 1 }, 'AUTHKEY'], 200);
     await okc(V.update_version, node_funcs.updateVersion, { procedure_id: sv(undefined), version: sv(undefined), version_meta_data: sv(undefined) }, [null, null, null, 'AUTHKEY'], 200);
     await plainErr(V.update_version, node_funcs.updateVersion, { procedure_id: sv('p'), version: sv(1), version_meta_data: sv({}) });
+    // round 7e: the dictionary check's status (400 unknown/unpublished, 503 dict_service down) is returned
+    node_funcs.push_error.mockReturnValueOnce({ http_code_at_source: 503 });
+    node_funcs.updateVersion.mockRejectedValue(new Error('x'));
+    const res = createRes();
+    await V.update_version({ procedure_id: sv('p'), version: sv(0), version_meta_data: sv({ sse_dictionary_version: 'v' }) }, res, noop, H);
+    expect(res.statusCode).toBe(503);
   });
 
   describe('update_version_status', () => {
@@ -144,24 +150,13 @@ describe('Procedure_VersionsService', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('APPROVE without test_lead scope is forbidden (403)', async () => {
-      const res = createRes();
-      await V.update_version_status({ ...base, version_status_input: sv({ action: 'UNAPPROVE' }) }, res, noop, H, { scopes: [] });
-      expect(res.statusCode).toBe(403);
-      expect(node_funcs.updateVersionStatus).not.toHaveBeenCalled();
-    });
-
-    it('RELEASE with imcm scope (object form) proceeds', async () => {
+    it('round 7d: roles and status order are checked by the procedure_rules middleware, not here', async () => {
       node_funcs.updateVersionStatus.mockResolvedValue({});
-      const res = createRes();
-      await V.update_version_status({ ...base, version_status_input: sv({ action: 'RELEASE' }) }, res, noop, H, { scopes: [{ scope: 'imcm' }] });
-      expect(res.statusCode).toBe(200);
-    });
-
-    it('UNRELEASE without imcm scope is forbidden (403)', async () => {
-      const res = createRes();
-      await V.update_version_status({ ...base, version_status_input: sv({ action: 'UNRELEASE' }) }, res, noop, H, { scopes: ['other'] });
-      expect(res.statusCode).toBe(403);
+      for (const action of ['UNAPPROVE', 'UNRELEASE']) {
+        const res = createRes();
+        await V.update_version_status({ ...base, version_status_input: sv({ action }) }, res, noop, H, { scopes: [] });
+        expect(res.statusCode).toBe(200);
+      }
     });
 
     it('other action proceeds without special scope', async () => {
@@ -176,6 +171,13 @@ describe('Procedure_VersionsService', () => {
       const res = createRes();
       await V.update_version_status({ procedure_id: sv(undefined), version: sv(undefined), version_status_input: sv({ action: 'SUBMIT' }) }, res, noop, H, { scopes: [] });
       expect(node_funcs.updateVersionStatus).toHaveBeenCalledWith(null, null, { action: 'SUBMIT' }, 'AUTHKEY');
+    });
+
+    it('coerces an undefined status input to null', async () => {
+      node_funcs.updateVersionStatus.mockResolvedValue({});
+      const res = createRes();
+      await V.update_version_status({ ...base, version_status_input: sv(undefined) }, res, noop, H, { scopes: [] });
+      expect(node_funcs.updateVersionStatus).toHaveBeenCalledWith('p', 1, null, 'AUTHKEY');
     });
 
     it('returns 400 when update fails', async () => {
