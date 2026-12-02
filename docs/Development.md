@@ -24,7 +24,7 @@ so the process must be restarted manually after code changes.
 
 ### Running against real sibling services vs. locally
 
-Only `GET /health` (and `GET /logging`) work with zero external
+Only `GET /health` (and `GET /logging`, with an `admin` token) work with zero external
 dependencies. Nearly everything else calls out to `ARCHIVE`, `EXECUTION`,
 and/or `DICTIONARY` (see [Configuration](Configuration.md)) — for local
 development against those, set `ARCHIVE`/`EXECUTION`/`DICTIONARY` to
