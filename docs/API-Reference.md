@@ -86,7 +86,7 @@ spec.
 
 ## Health and Logging
 
-- **Default scope:** operations without their own `security` block (all of them GETs) require `basic`. the two search POSTs require `basic`; `boundary_elem`, `message` and `DELETE /executions/{execution_id}` require an `execute:*` scope. See [Security](Security.md#authorization-scopes).
+- **Default scope:** operations without their own `security` block (all of them GETs) require `basic`. the two search POSTs require `basic`; `boundary_elem` and `message` require an `execute:*` scope; `DELETE /executions/{execution_id}` requires `admin`. See [Security](Security.md#authorization-scopes).
 - `GET /health` — no authentication required (empty `security` scopes list
   in the spec); always returns `{"status":"OK","message":""}`
   (`api/controllers/HealthService.js`).
