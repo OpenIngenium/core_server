@@ -36,6 +36,7 @@ const ROLES = {
 
 const NEEDS_VENUE = ['tc', 'participants', 'approvers', 'members', 'tc_or_one_of_tcs_or_admin'];
 
+// delete_execution has no role rule: the execute:* scope in swagger.yaml is its only guard (the UI never calls it).
 const UNGUARDED = [
   'create_execution', 'import_execution', 'resume_execution', 'run_execution', 'continue_execution',
   'execution_upload_file', 'execution_delete_file', 'get_switch_wait', 'get_switch_wait_flag',
@@ -86,6 +87,7 @@ const EXECUTION_FIELD_ROLES = {
   current_step_number: 'tc',
   status: 'tc'
 };
+// Report content is open to anyone with an execute:* scope, as in the UI (IngWorkflow only blocks FINALIZED).
 const OPEN_FIELDS = ['activity_report_content', 'data_review_content'];
 
 const OPEN_STATUSES = ['IDLE', 'RUNNING', 'PAUSED', 'HALTED', 'SUSPENDED'];
