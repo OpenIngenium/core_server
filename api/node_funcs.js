@@ -30,6 +30,7 @@ const tokenize = require('html-tokenize');
 const through = require('through2');
 const { Readable } = require("stream");
 const _ = require('lodash');
+const { scopeNames } = require('./helpers/user_security');
 const {step_dict} = require('./step_definitions');
 const {authoring_field_map, execution_field_map, authoring_searchable_field_map, execution_searchable_field_map,
   searchable_result_field_map} 
@@ -4209,9 +4210,13 @@ var _checkStatusTransition = function(current_status, new_status, key) {
     return {message: `Cannot change the status of an execution from ${current_status} to ${new_status}.`, http_code_at_source: 409};
   }
   if (current_status === 'FINALIZED') {
-    const decoded = jwt.verify(parse_token(key), public_pem, { algorithms: ['RS256'] });
-    const scopes = Array.isArray(decoded.scopes) ? decoded.scopes : [];
-    const is_admin = scopes.some((scope) => (scope && typeof scope === 'object' ? scope.scope : scope) === 'admin');
+    let is_admin = false;
+    try {
+      const decoded = jwt.verify(parse_token(key), public_pem, { algorithms: ['RS256'] });
+      is_admin = scopeNames(decoded.scopes).includes('admin');
+    } catch (err) {
+      return {message: 'Cannot verify the token to unfinalize the execution.', http_code_at_source: 403};
+    }
     if (!is_admin) {
       return {message: 'Only an admin can unfinalize an execution.', http_code_at_source: 403};
     }
