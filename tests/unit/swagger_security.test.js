@@ -35,7 +35,7 @@ describe('swagger.yaml security', () => {
   test.each([
     ['get_logging', ['admin']],
     ['update_logging', ['admin']],
-    ['delete_execution', EXECUTE],
+    ['delete_execution', ['admin']],
     ['search_execution', ['basic']],
     ['search_procedure_version', ['basic']],
     ['set_boundary_element', EXECUTE],
