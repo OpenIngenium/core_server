@@ -67,9 +67,8 @@ scopes: e.g. `POST /executions` requires one of
 `POST /logging` require `admin`; the
 two search POSTs (`/executions/{id}/search`,
 `/procedures/{id}/versions/{v}/search`) require `basic`; `boundary_elem`,
-`message` and `DELETE /executions/{execution_id}` require an `execute:*` scope
-(the UI grants `delete` on `Execution` to the `execute:*` scopes only, and has no
-delete-execution button). A role without `basic` therefore
+`message` require an `execute:*` scope; `DELETE /executions/{execution_id}`
+requires `admin` (the UI has no delete-execution button). A role without `basic` therefore
 can't read through core (the UI's Execution and Authoring pages require
 `basic` too). **Scope
 requirements are declared per-operation in the spec** — consult
