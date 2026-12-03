@@ -72,10 +72,10 @@ describe('ruleFor covers every execute operation (and nothing else)', () => {
     expect(UNGUARDED.filter((id) => !ids.includes(id))).toEqual([]);
   });
 
-  test('134 execute operations: 124 guarded, 10 unguarded', () => {
-    expect(operations.filter((o) => o.execute)).toHaveLength(134);
+  test('133 execute operations: 124 guarded, 9 unguarded', () => {
+    expect(operations.filter((o) => o.execute)).toHaveLength(133);
     expect(guarded).toHaveLength(124);
-    expect(UNGUARDED).toHaveLength(10);
+    expect(UNGUARDED).toHaveLength(9);
   });
 
   test('unknown operations are not guarded', () => {
