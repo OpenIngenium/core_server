@@ -200,7 +200,7 @@ exports.update_version = async function(args, res, next, headers) {
     res.status(200).json(data);
   } catch(err) {
     let err_res = node_funcs.push_error('Error when updating a version', err);
-    res.status(400).json(err_res);
+    res.status(err_res.http_code_at_source ? err_res.http_code_at_source : 400).json(err_res);
   }  
 }
 
@@ -217,21 +217,7 @@ exports.update_version_status = async function(args, res, next, headers, jwt) {
   let procedure_id = args['procedure_id']['value'] == undefined ? null : args['procedure_id']['value'];
   let version = args['version']['value'] == undefined ? null : args['version']['value']
   let version_status_input = args['version_status_input']['value'] == undefined ? null : args['version_status_input']['value']
-  
-  const scope_names = jwt.scopes.map(scope => scope.hasOwnProperty('scope') ? scope.scope : scope);
 
-  if (version_status_input.action === 'APPROVE' || version_status_input.action === 'UNAPPROVE') {
-    if (!scope_names.includes('test_lead')) {
-      res.status(403).json({message: 'User does not have test_lead permission'});
-      return;
-    }
-  } else if (version_status_input.action === 'RELEASE' || version_status_input.action === 'UNRELEASE') {
-    if (!scope_names.includes('imcm')) {
-      res.status(403).json({message: 'User does not have imcm permission'});
-      return;
-    }
-  }
-  
   try {
     const data = await node_funcs.updateVersionStatus(procedure_id, version, version_status_input, key);
     res.status(200).json(data);

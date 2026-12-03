@@ -164,22 +164,22 @@ describe('override_step / update_override_step / discard_override_step', () => {
     expect(patched.execution.meta_data.status).toBe('OVERRIDE_FAIL');
     expect(patched.execution.meta_data.overridden_by).toBe('bob');
   });
-  it('override_step turns FAIL into OVERRIDE_PASS and defaults justification', async () => {
+  it('override_step turns FAIL into OVERRIDE_PASS', async () => {
     axios.get.mockResolvedValue({ data: stepWith('FAIL') });
     axios.patch.mockResolvedValue({ data: {} });
-    await node_funcs.override_step('e1', 'el1', {}, KEY);
+    await node_funcs.override_step('e1', 'el1', { override_justification: 'why' }, KEY);
     expect(axios.patch.mock.calls[0][1].execution.meta_data.status).toBe('OVERRIDE_PASS');
-    expect(axios.patch.mock.calls[0][1].execution.meta_data.override_justification).toBe('');
+    expect(axios.patch.mock.calls[0][1].execution.meta_data.override_justification).toBe('why');
   });
   it('override_step rejects when status is not PASS/FAIL', async () => {
     axios.get.mockResolvedValue({ data: stepWith('RUNNING') });
-    await expect(node_funcs.override_step('e1', 'el1', {}, KEY)).rejects.toMatch(/Cannot override/);
+    await expect(node_funcs.override_step('e1', 'el1', { override_justification: 'x' }, KEY)).rejects.toMatch(/Cannot override/);
   });
   it('override_step rejects a non-executable step', async () => {
     const step = stepWith('PASS');
     step.executable = 'NOT_EXECUTED';
     axios.get.mockResolvedValue({ data: step });
-    await expect(node_funcs.override_step('e1', 'el1', {}, KEY)).rejects.toMatch(/non-executable/);
+    await expect(node_funcs.override_step('e1', 'el1', { override_justification: 'x' }, KEY)).rejects.toMatch(/non-executable/);
   });
 
   it('update_override_step updates an overridden step', async () => {
@@ -190,7 +190,35 @@ describe('override_step / update_override_step / discard_override_step', () => {
   });
   it('update_override_step rejects a non-overridden step', async () => {
     axios.get.mockResolvedValue({ data: stepWith('PASS') });
-    await expect(node_funcs.update_override_step('e1', 'el1', {}, KEY)).rejects.toMatch(/has not been overriden/);
+    await expect(node_funcs.update_override_step('e1', 'el1', { override_justification: 'x' }, KEY)).rejects.toMatch(/has not been overriden/);
+  });
+
+  // Round 7c-2: the UI's override rules (ExecutionStatusDot.vue)
+  it.each([
+    ['missing', {}],
+    ['blank', { override_justification: '  ' }],
+    ['not a string', { override_justification: 5 }],
+    ['no input', null]
+  ])('override_step and update_override_step refuse a %s justification with 400', async (_name, input) => {
+    await expect(node_funcs.override_step('e1', 'el1', input, KEY)).rejects.toEqual({ message: 'An override needs a justification.', http_code_at_source: 400 });
+    await expect(node_funcs.update_override_step('e1', 'el1', input, KEY)).rejects.toMatchObject({ http_code_at_source: 400 });
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+  it('override, update and discard are refused with 409 on a FINALIZED execution', async () => {
+    axios.get.mockResolvedValue({ data: { execution_id: 'e1', status: 'FINALIZED' } });
+    await expect(node_funcs.override_step('e1', 'el1', { override_justification: 'x' }, KEY)).rejects.toMatchObject({ http_code_at_source: 409 });
+    await expect(node_funcs.update_override_step('e1', 'el1', { override_justification: 'x' }, KEY)).rejects.toMatchObject({ http_code_at_source: 409 });
+    await expect(node_funcs.discard_override_step('e1', 'el1', KEY)).rejects.toMatchObject({
+      message: 'Cannot change the override of a step in a FINALIZED execution (e1).', http_code_at_source: 409
+    });
+    expect(axios.get).toHaveBeenCalledWith(`${AL}/executions/e1`, AUTH);
+    expect(axios.patch).not.toHaveBeenCalled();
+  });
+  it('the override check tolerates an empty execution response', async () => {
+    axios.get.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: stepWith('OVERRIDE_FAIL') });
+    axios.patch.mockResolvedValue({ data: {} });
+    await node_funcs.discard_override_step('e1', 'el1', KEY);
+    expect(axios.patch.mock.calls[0][1].execution.meta_data.status).toBe('PASS');
   });
 
   it('discard_override_step reverts OVERRIDE_FAIL to PASS', async () => {

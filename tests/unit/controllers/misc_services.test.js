@@ -315,6 +315,21 @@ describe('StepService', () => {
     });
     await expectError(Step.discard_override_step, { execution_id: sv('e'), elem_id: sv('el') }, node_funcs.discard_override_step);
   });
+
+  it('override handlers return the status of the refusal (400 blank justification, 409 FINALIZED)', async () => {
+    node_funcs.push_error.mockImplementation((message, err) => ({ message, ...err }));
+    const cases = [
+      [Step.override_step, node_funcs.override_step, 400],
+      [Step.update_override_step, node_funcs.update_override_step, 409],
+      [Step.discard_override_step, node_funcs.discard_override_step, 409]
+    ];
+    for (const [fn, mockFn, code] of cases) {
+      mockFn.mockRejectedValue({ message: 'refused', http_code_at_source: code });
+      const res = createRes();
+      await fn({ execution_id: sv('e'), elem_id: sv('el'), override_input: sv({}) }, res, noop, H);
+      expect(res.statusCode).toBe(code);
+    }
+  });
 });
 
 describe('Procedure_SectionService', () => {

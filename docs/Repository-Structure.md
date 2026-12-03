@@ -25,6 +25,16 @@
 └── README.md                   # Public-facing entry point (see docs/README.md for how this wiki relates to it)
 ```
 
+## `api/helpers/`
+
+`user_security.js`: the `UserSecurity` handler (`createUserSecurity(public_pem)`) that `index.js` passes to `swaggerSecurity()`: RS256 JWT verification and the scope check against each operation's `security` in `swagger.yaml`.
+
+`execution_roles.js`: `createExecutionRoleGuard(loaders)`: the Express middleware `index.js` mounts before the router; it checks the caller's role in the execution (test conductor, test conductors, participants, redline approvers, admin) for each `execute:*` execution operation (see [Security](Security.md#execution-roles)).
+
+`procedure_rules.js`: `createProcedureRuleGuard(loaders)`: the Express middleware mounted after it; it applies the working-copy edit lock to the `author`-scoped procedure operations and the UI's version workflow (status order and scopes per action) to version status changes and version metadata edits (see [Security](Security.md#authoring-rules)).
+
+`comment_rules.js`: `createCommentRuleGuard(loaders)`: the Express middleware mounted last; it applies the UI's comment and conversation ownership rules (edit = author; delete = author or admin; conversation delete = first comment's author, admin or empty; comment files = author) and refuses comment changes on FINALIZED executions and procedure working copies (see [Security](Security.md#comments-and-conversations)).
+
 ## `api/controllers/`
 
 The largest directory (158 files). Each REST resource or step type has

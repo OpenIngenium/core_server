@@ -43,6 +43,10 @@ const stepFiles = stepModules
 // Every first-party source file that currently has complete unit-test coverage.
 const fullyCovered = [
   'config.js',
+  'api/helpers/user_security.js',
+  'api/helpers/execution_roles.js',
+  'api/helpers/procedure_rules.js',
+  'api/helpers/comment_rules.js',
   'api/search_definitions.js',
   'api/step_definitions.js',
   'api/controllers/Health.js',
@@ -62,6 +66,7 @@ const fullyCovered = [
   'api/controllers/Execution.js',
   'api/controllers/ExecutionService.js',
   'api/controllers/Procedure_Versions.js',
+  'api/controllers/Procedure_VersionsService.js',
   ...stepFiles
 ];
 
@@ -69,12 +74,7 @@ const FULL = { branches: 100, functions: 100, statements: 100, lines: 100 };
 
 // Files that are fully covered except for one or more branches that cannot be
 // exercised without triggering existing latent defects (documented per file).
-// Procedure_VersionsService.update_version_status dereferences
-// version_status_input.action before the null-coalescing branch can be taken,
-// so the `undefined -> null` branch is unreachable without a 500.
-const partiallyCovered = {
-  'api/controllers/Procedure_VersionsService.js': { branches: 99, functions: 100, statements: 100, lines: 100 }
-};
+const partiallyCovered = {};
 
 const coverageThreshold = fullyCovered.reduce((acc, file) => {
   acc[`./${file}`] = FULL;

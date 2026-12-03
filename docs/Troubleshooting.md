@@ -6,7 +6,7 @@ speculate about deployment-specific issues.
 
 ## `401 {"message": "api key was not provided"}`
 
-Cause, per `index.js:270-304`: the `Authorization` header is missing or does
+Cause, per `api/helpers/user_security.js`: the `Authorization` header is missing or does
 not start with `Bearer ` (case-insensitive). `Basic` auth is recognized only
 for extracting a `req.params.user` username in the response-logging
 interceptor (`index.js:144-146`) — it is **not** an accepted authentication
@@ -16,7 +16,7 @@ still fail here.
 ## `403 {"message": "access denied: ..."}`
 
 Cause: `jwt.verify(token, public_pem, {algorithms: ['RS256']})` threw
-(`index.js:279-286`). Common reasons, grounded in the verification call
+(`api/helpers/user_security.js`). Common reasons, grounded in the verification call
 itself:
 - `PUBLIC_PEM` is unset/empty or does not match the private key that signed
   the token (see [Configuration](Configuration.md#required-vs-optional-in-practice)).
@@ -27,10 +27,89 @@ itself:
 ## `403 {"message": "user does not have the permission"}`
 
 Cause: the token verified successfully, but its `scopes` claim has no
-intersection with the operation's required scopes (`index.js:288-304`). Check
-the specific operation's `security:` block in `api/swagger/swagger.yaml`
+intersection with the operation's required scopes (`api/helpers/user_security.js`),
+or it has no `scopes` claim at all. Since 2026-11-19 reads (every GET without
+its own `security:` block) require `basic`, `GET /logging` requires `admin`
+and `DELETE /executions/{id}` requires an `execute:*` scope. Check the specific operation's
+`security:` block (or the document default) in `api/swagger/swagger.yaml`
 (see [API Reference](API-Reference.md) and [Security](Security.md)) against
 the token's `scopes` claim.
+
+## `403 Not allowed: <operation> on execution <id> can only be done by <role>.`
+
+The operation needs a role in that execution (see
+[Security](Security.md#execution-roles)): for example only the venue's test
+conductor can pause, halt or change the mode, only the test conductor or a
+participant can edit steps, and only the test conductor or a redline approver
+can approve redlines. The test conductor adds participants and redline
+approvers on the execution page (Status → Participants). Scripts that call
+these operations must use a token for the test conductor's username.
+
+## `409 Procedure <id> is locked by <user>.`
+
+Someone else holds the working copy's edit lock. Ask them to click **Done
+Editing**, or unlock it on the procedure page (any author can), then open
+**Edit Working Version** again (see [Security](Security.md#authoring-rules)).
+
+## `403 <ACTION> needs one of these scopes` / `409 Cannot <ACTION> a <STATUS> version`
+
+Version actions follow the UI's workflow: Submit/Unsubmit (author, imcm,
+admin), Approve/Unapprove (test_lead, imcm, admin), Release, Unrelease,
+Obsolete, Unobsolete (imcm, admin), each from one status only.
+
+## `400 Step type <type> is disabled in the step palette.` / `Custom script <id> is not in the step palette.`
+
+Enable the step type (or add the custom script) in the step palette
+(Configuration Management), as the palette shows only those.
+
+## `400 Unknown procedure label(s): ...`
+
+Labels added to a procedure must exist; create them in Admin → Procedure
+Labels first.
+
+## `400 An override needs a justification.` / `409 Cannot change the override of a step in a FINALIZED execution`
+
+Overrides need a non-blank `override_justification`, and are not possible once
+the execution is `FINALIZED` (as in the UI).
+
+## `409 Cannot change the status of ... from <A> to <B>` / `403 Only an admin can unfinalize an execution.`
+
+`POST /executions/{id}/status` allows only the transitions the UI offers (see
+[Security](Security.md#execution-inputs-and-status-changes)). Close an open
+execution before approving it; only admins can unfinalize.
+
+## `403 Only the author of the comment can change it.` / `409 ... FINALIZED. Comments can no longer be changed.`
+
+Only a comment's author can edit it or its files; the author or an admin can
+delete it; a conversation can be deleted by the author of its first comment
+or an admin. Comments are read-only once the execution is `FINALIZED`, and
+are not available on a procedure's working copy (version 0) (see
+[Security](Security.md#comments-and-conversations)).
+
+## `400 The <flight|sse> dictionary version <v> does not exist` / `... is NOT_PUBLISHED`
+
+Pick a `PUBLISHED` or `RELEASED` version (Configuration Management lists the
+states). `503 Could not check the ... dictionary version` means dict_service
+could not be reached; nothing was changed.
+
+## `409 The working copy (version 0) has no version metadata to edit` / `409 Dictionary versions can only be changed on the working copy`
+
+Version description and revision are edited on numbered versions (Edit menu);
+dictionary versions on the working copy (Edit Working Version → side panel).
+
+## `400 Failed schema validation` on `PATCH /venues/{id}/status`
+
+The body takes only `status` (`AVAILABLE`, `DOWN`, `UNKNOWN`, `RETIRED`);
+`IN_USE` and the test conductor are set by core.
+
+## `400 Failed schema validation` on `POST /executions` or `PATCH /executions/{id}`
+
+Create accepts only `venue_id`; PATCH accepts only the fields listed in
+`ExecutionUpdateInput` in `swagger.yaml`.
+
+## `409 Cannot start an execution on a venue that is not available.`
+
+`POST /executions` needs an `AVAILABLE` venue.
 
 ## `400 {"message": "Failed schema validation", "details": [...]}`
 
@@ -95,8 +174,7 @@ expecting an HTTP-level error.
 
 If `npm run test:coverage` fails in CI with a threshold violation, check
 whether the touched file is in `jest.config.js`'s `fullyCovered` list (100%
-required) or the `partiallyCovered`/floor-only exceptions
-(`api/controllers/Procedure_VersionsService.js`, `api/node_funcs.js`) — see
+required) or the floor-only exception (`api/node_funcs.js`) — see
 [Testing](Testing.md#coverage-enforcement) for exactly which files are held
 to which threshold and why.
 

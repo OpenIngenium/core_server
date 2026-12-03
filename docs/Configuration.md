@@ -30,7 +30,7 @@ logger's `level` in place rather than re-reading the environment.
 | `EXECUTION` | `http://localhost:9999/api/v4` | `api/node_funcs.js:19` | Base URL of the execution service; target of `run`/`halt` and venue-registration calls |
 | `DICTIONARY` | `http://localhost:5000/api/v4` | `api/node_funcs.js:20` | Base URL of the command/telemetry dictionary service |
 | `EXECUTION_MONITOR_URL` | `http://localhost:3000/api/v2/execution_event_publish` | `config.js:3-4` | Socket.IO endpoint `index.js` connects to for publishing execution/procedure events |
-| `EMS_SECRET` | `''` | `config.js:20` | Sent as the `secret` query param when opening the Execution Monitor socket (`index.js:61`) |
+| `EMS_SECRET` | `''` | `config.js:20` | Sent as `auth: { secret }` in the Socket.IO handshake when opening the Execution Monitor publish socket (`index.js:61`); must match the monitor's `EMS_SECRET` |
 | `PUBLIC_PEM` | `''` | `config.js:19` | RSA public key (PEM) used to verify RS256 JWT bearer tokens (`index.js:27`, `279-281`) |
 | `FILE_SERVER_API_HOST` | `http://localhost:9000` | `config.js:9` | Endpoint of the S3-compatible file server (e.g. Minio) |
 | `FILE_SERVER_ACCESS_KEY` | `''` | `config.js:10` | S3 access key |
